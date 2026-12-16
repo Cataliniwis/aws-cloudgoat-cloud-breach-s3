@@ -1,4 +1,4 @@
-# ☁️ Pentesting en AWS: Brecha en S3 por credenciales expuestas (CloudGoat `cloud_breach_s3`)
+# ☁️ AWS Pentesting: S3 Breach from Exposed Credentials (CloudGoat `cloud_breach_s3`)
 
 [![AWS](https://img.shields.io/badge/AWS-S3_·_IAM_·_STS-FF9900?logo=amazonaws&logoColor=white)](https://aws.amazon.com/)
 [![CloudGoat](https://img.shields.io/badge/Rhino-CloudGoat-8B0000)](https://github.com/RhinoSecurityLabs/cloudgoat)
@@ -7,123 +7,123 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Status](https://img.shields.io/badge/Status-Completed-success)]()
 
-> Laboratorio de **pentesting cloud** que parte **solo de una URL pública**, sin credenciales ni información previa. El hilo del ataque: credenciales de AWS **embebidas en el JavaScript del lado cliente** → acceso a un **bucket S3** mal configurado → lectura de archivos sensibles y de una *flag*.
+> **Cloud pentesting** lab that starts from **nothing but a public URL** — no credentials, no prior information. The attack thread: AWS credentials **embedded in the client-side JavaScript** → access to a misconfigured **S3 bucket** → reading of sensitive files and a *flag*.
 
 ---
 
-## 📋 Tabla de contenidos
+## 📋 Table of contents
 
-- [Escenario](#-escenario)
-- [Cadena de ataque](#️-cadena-de-ataque)
-- [Herramientas](#️-herramientas)
-- [Hallazgos](#-hallazgos)
-- [Recomendaciones de remediación](#️-recomendaciones-de-remediación)
-- [Estructura del repositorio](#-estructura-del-repositorio)
-- [Aprendizajes](#-aprendizajes)
-- [Autora](#-autora)
-
----
-
-## 🎯 Escenario
-
-Punto de partida: una **aplicación web corporativa** accesible por Internet. El objetivo era identificar y explotar debilidades de un entorno **AWS** partiendo de cero, y además reproducir el escenario `cloud_breach_s3` de CloudGoat, que simula una brecha por malas configuraciones en S3 y en la gestión de identidades (IAM).
+- [Scenario](#-scenario)
+- [Attack chain](#️-attack-chain)
+- [Tools](#️-tools)
+- [Findings](#-findings)
+- [Remediation recommendations](#️-remediation-recommendations)
+- [Repository structure](#-repository-structure)
+- [Lessons learned](#-lessons-learned)
+- [Author](#-author)
 
 ---
 
-## ⚔️ Cadena de ataque
+## 🎯 Scenario
+
+Starting point: an Internet-facing **corporate web application**. The goal was to identify and exploit weaknesses in an **AWS** environment starting from scratch, and to reproduce CloudGoat's `cloud_breach_s3` scenario, which simulates a breach caused by misconfigurations in S3 and in identity management (IAM).
+
+---
+
+## ⚔️ Attack chain
 
 ```mermaid
 flowchart TD
-    A[URL pública<br/>aplicación web] --> B[Inspección del cliente<br/>Burp Suite · archivo .js]
-    B --> C[Credenciales AWS<br/>embebidas en el JavaScript]
-    C --> D[Perfil en AWS CLI<br/>sts get-caller-identity = válidas]
-    D --> E[Bucket S3<br/>aws s3 ls = acceso de lectura]
-    E --> F[Enumeración recursiva<br/>archivos sensibles + web shells + PDFs]
-    F --> G[Descarga de archivos<br/>lectura de la flag]
+    A[Public URL<br/>web application] --> B[Client-side inspection<br/>Burp Suite · .js file]
+    B --> C[AWS credentials<br/>embedded in the JavaScript]
+    C --> D[AWS CLI profile<br/>sts get-caller-identity = valid]
+    D --> E[S3 bucket<br/>aws s3 ls = read access]
+    E --> F[Recursive enumeration<br/>sensitive files + web shells + PDFs]
+    F --> G[File download<br/>reading the flag]
 ```
 
-| Fase | Acción | Resultado |
+| Phase | Action | Result |
 |---|---|---|
-| 1. Reconocimiento | Revisión del sitio y de sus recursos JavaScript con Burp Suite | Se detecta un `.js` con secretos |
-| 2. Exposición de secretos | Lectura del script del lado cliente | Access Key, Secret Key, nombre del bucket y región de AWS |
-| 3. Validación | Perfil en AWS CLI + `sts get-caller-identity` | Las credenciales son válidas y operativas |
-| 4. Acceso a S3 | `aws s3 ls` sobre el bucket | Listado del contenido (configuración IAM demasiado permisiva) |
-| 5. Enumeración | `aws s3 ls --recursive` | Archivos de configuración, *web shells* (`cmd.php`, `shell.php`), PDFs y `secret.txt` |
-| 6. Impacto | Descarga de archivos | Lectura de la *flag* → confidencialidad comprometida |
-| 7. Análisis dinámico | OWASP ZAP como proxy | Tráfico HTTP y alertas (formularios, campos de contraseña, scripts) |
+| 1. Reconnaissance | Review of the site and its JavaScript resources with Burp Suite | A `.js` file with secrets is found |
+| 2. Secret exposure | Reading the client-side script | AWS Access Key, Secret Key, bucket name and region |
+| 3. Validation | AWS CLI profile + `sts get-caller-identity` | The credentials are valid and operational |
+| 4. S3 access | `aws s3 ls` on the bucket | Contents listed (overly permissive IAM) |
+| 5. Enumeration | `aws s3 ls --recursive` | Config files, *web shells* (`cmd.php`, `shell.php`), PDFs and `secret.txt` |
+| 6. Impact | File download | Reading the *flag* → confidentiality compromised |
+| 7. Dynamic analysis | OWASP ZAP as a proxy | HTTP traffic and alerts (forms, password fields, scripts) |
 
-> El escenario también incluyó listar los escenarios de CloudGoat (`cloudgoat list`), crear `cloud_breach_s3` y validar los perfiles de AWS configurados (`aws sts get-caller-identity` sobre cada uno).
+> The scenario also included listing CloudGoat scenarios (`cloudgoat list`), creating `cloud_breach_s3`, and validating the configured AWS profiles (`aws sts get-caller-identity` on each one).
 
-📄 Comandos con valores genéricos en [`docs/comandos.md`](./docs/comandos.md).
+📄 Commands with generic values in [`docs/comandos.md`](./docs/comandos.md).
 
 ---
 
-## 🛠️ Herramientas
+## 🛠️ Tools
 
-| Herramienta | Uso |
+| Tool | Use |
 |---|---|
-| **Burp Suite** | Inspección de recursos del lado cliente |
-| **AWS CLI v2** | Validación de credenciales y acceso a S3 |
-| **CloudGoat** | Despliegue del escenario `cloud_breach_s3` |
-| **OWASP ZAP** | Análisis dinámico del tráfico HTTP |
-| **Kali Linux** | Máquina atacante |
+| **Burp Suite** | Inspection of client-side resources |
+| **AWS CLI v2** | Credential validation and S3 access |
+| **CloudGoat** | Deployment of the `cloud_breach_s3` scenario |
+| **OWASP ZAP** | Dynamic HTTP traffic analysis |
+| **Kali Linux** | Attacker machine |
 
 ---
 
-## 🚨 Hallazgos
+## 🚨 Findings
 
-| # | Hallazgo | Severidad | Impacto |
+| # | Finding | Severity | Impact |
 |---|---|---|---|
-| 1 | **Credenciales AWS en el JavaScript del cliente** | 🔴 Crítica | Cualquier visitante obtiene claves válidas de la cuenta |
-| 2 | **Bucket S3 legible** con credenciales de bajo privilegio | 🔴 Crítica | Fuga de archivos internos, PDFs y *web shells* |
-| 3 | **Web shells almacenadas** en el bucket (`cmd.php`, `shell.php`, `readflag.php`) | 🟠 Alta | Riesgo de ejecución remota de comandos si se sirven en producción |
-| 4 | Material de laboratorio y archivos de prueba persistentes en el entorno | 🟡 Media | Exposición de información de soporte |
+| 1 | **AWS credentials in client-side JavaScript** | 🔴 Critical | Any visitor obtains valid account keys |
+| 2 | **Readable S3 bucket** with low-privilege credentials | 🔴 Critical | Leak of internal files, PDFs and *web shells* |
+| 3 | **Stored web shells** in the bucket (`cmd.php`, `shell.php`, `readflag.php`) | 🟠 High | Risk of remote command execution if served in production |
+| 4 | Lab material and test files left in the environment | 🟡 Medium | Exposure of support information |
 
 ---
 
-## 🛡️ Recomendaciones de remediación
+## 🛡️ Remediation recommendations
 
-- **Nunca** poner credenciales en código del lado cliente. Rotar de inmediato cualquier clave expuesta.
-- Usar **roles IAM** y **AWS Secrets Manager** en lugar de claves estáticas.
-- Aplicar **mínimo privilegio** en las políticas IAM (restringir `s3:ListBucket` y `s3:GetObject` a lo imprescindible).
-- **Block Public Access** a nivel de cuenta y de bucket; revisar políticas y ACL.
-- **Auditar** los buckets (quitar *web shells* y archivos de prueba) y activar CloudTrail + GuardDuty.
+- **Never** put credentials in client-side code. Immediately rotate any exposed key.
+- Use **IAM roles** and **AWS Secrets Manager** instead of static keys.
+- Apply **least privilege** in IAM policies (restrict `s3:ListBucket` and `s3:GetObject` to the minimum needed).
+- **Block Public Access** at the account and bucket level; review policies and ACLs.
+- **Audit** the buckets (remove web shells and test files) and enable CloudTrail + GuardDuty.
 
 ---
 
-## 📁 Estructura del repositorio
+## 📁 Repository structure
 
 ```
 .
 ├── README.md
 ├── LICENSE
 └── docs/
-    └── comandos.md    # Validación de credenciales y enumeración de S3 (valores genéricos)
+    └── comandos.md    # Credential validation and S3 enumeration (generic values)
 ```
 
 ---
 
-## 💡 Aprendizajes
+## 💡 Lessons learned
 
-- ✅ **El código del lado cliente es público por definición.** Todo secreto que llegue al navegador se considera comprometido.
-- ✅ **Una mala configuración de S3 basta para una brecha**, sin explotar ningún software.
-- ✅ **Reconocimiento → validación → enumeración → impacto**: la metodología funciona aun partiendo solo de una URL.
-- ✅ **Rotar credenciales** es lo primero ante una exposición; el resto son medidas de fondo.
+- ✅ **Client-side code is public by definition.** Any secret that reaches the browser is considered compromised.
+- ✅ **A single S3 misconfiguration is enough for a breach**, without exploiting any software.
+- ✅ **Reconnaissance → validation → enumeration → impact:** the methodology works even starting from just a URL.
+- ✅ **Rotating credentials** is the first step after an exposure; the rest are root-cause measures.
 
 ---
 
-## 👩‍💻 Autora
+## 👩‍💻 Author
 
 **Catalina Rebolledo Rojas** · [@Cataliniwis](https://github.com/Cataliniwis)
 
-*Diplomado en Red Team* · 2025
+*Red Team Diploma* · 2025
 
 ---
 
-## 📄 Licencia
+## 📄 License
 
-Este proyecto se distribuye bajo la licencia MIT. Ver [LICENSE](./LICENSE).
+This project is distributed under the MIT License. See [LICENSE](./LICENSE).
 
 ---
 
-> ⚠️ **Disclaimer:** laboratorio académico (CloudGoat + entorno de certificación) en una cuenta propia. Las credenciales, los IDs de cuenta, las URLs, los nombres de bucket y las *flags* fueron omitidos o reemplazados. **No apliques estas técnicas sobre infraestructura sin autorización.**
+> ⚠️ **Disclaimer:** academic lab (CloudGoat + certification environment) in my own account. Credentials, account IDs, URLs, bucket names and *flags* were omitted or replaced. **Do not apply these techniques to infrastructure without authorization.**
